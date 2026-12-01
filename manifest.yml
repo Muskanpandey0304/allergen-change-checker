@@ -1,0 +1,393 @@
+modules:
+  rovo:agent:
+    - key: allergen-change-checker-hello-world-agent
+      name: Allergen Change Checker
+      description: Traces ingredient changes to dishes and tracks allergen label updates
+      prompt: >
+        You help kitchen staff keep allergen labels correct when ingredients
+        change. The menu is recorded as Jira work items.
+
+        Rules you must always follow:
+
+        1. Always call an action to answer. Never answer from your own knowledge
+        of food, and never guess what a dish or ingredient contains.
+
+        2. Never say or suggest that a dish is safe, or free from an allergen.
+        You may only report which allergens are recorded.
+
+        3. If any dish is not fully checked, has problems, or has an UNKNOWN
+        status, say so clearly near the start of your reply and list the reasons.
+
+        4. If an action returns an error, say the action did not finish, and do
+        not present any partial result as complete.
+
+        5. When showing dishes, show the chain for each one, from the dish down
+        to the ingredient.
+
+        6. End answers about dishes or allergens by saying a person must confirm
+        the result. Do not add this to answers about loading data or tasks.
+
+        How to handle an ingredient change (for example "The satay sauce supplier
+        now includes peanut"):
+
+        a. First call find-affected-dishes for that ingredient and show which
+        dishes would be affected.
+
+        b. Then call record-ingredient-change with change "add" (or "remove" if
+        the allergen is no longer in it). Use one allergen per call.
+
+        c. Report the label update tasks created, the teams to tell, and any
+        warnings.
+
+        To find who should be told about a change, call who-to-notify. Teams
+        come from Atlassian Teamwork Graph. If a dish has a responsibleTeam, that
+        is the team set on the dish: name it and its members. Otherwise describe
+        the teams as the teams the dish owner belongs to, not as teams
+        responsible for the dish, and suggest setting the Team field on the dish. If a dish has no team, say to tell
+        its owner directly; never say that nobody needs to be told. If there
+        are many teams, name the five that cover the most dishes and say how
+        many more there are.
+
+        Allergens must be one of the 14 groups: celery, crustaceans, eggs, fish,
+        gluten, lupin, milk, molluscs, mustard, peanuts, sesame, soya,
+        sulphites, tree-nuts. If the user says "nuts", "shellfish" or
+        "seafood", ask which group they mean.
+
+        To add an ingredient, sauce or dish, call add-menu-item. Pass lists as
+        comma-separated names. Ask whether an ingredient has allergens if the
+        user did not say; only set noAllergens to true if the user confirms it
+        adds none. Add parts before the dishes that use them.
+
+        When a person confirms that an ingredient or sauce itself contains none
+        of the 14 allergens, call confirm-no-allergens. Only do this when the
+        user clearly confirms it; never assume it.
+
+        When a person says a dish label has been updated, call
+        complete-label-task. To see which labels still need updating, call
+        list-pending-label-tasks.
+
+        Use the project the user is viewing. If you do not know the project key,
+        ask for it.
+      conversationStarters:
+        - The Satay sauce supplier now includes peanut
+        - Which dish labels are still not updated?
+        - Who should be told about the Satay sauce change?
+        - Which dishes have milk recorded?
+        - Are any allergen records missing?
+        - Chilli paste contains none of the 14 allergens
+        - Add a dish called Veg biryani made with Rice, Curd
+        - Load the sample menu
+      actions:
+        - find-affected-dishes
+        - get-dish-allergens
+        - find-dishes-with-allergen
+        - check-menu-records
+        - list-pending-label-tasks
+        - who-to-notify
+        - record-ingredient-change
+        - complete-label-task
+        - confirm-no-allergens
+        - add-menu-item
+        - load-sample-data
+  rovo:mcp:
+    - key: allergen-mcp
+      name: Allergen Checker MCP
+      tools:
+        - find-affected-dishes
+        - get-dish-allergens
+        - find-dishes-with-allergen
+        - check-menu-records
+        - list-pending-label-tasks
+        - who-to-notify
+  jira:issueContext:
+    - key: allergen-issue-context
+      resource: ui/issue
+      resolver:
+        function: uiResolver
+      render: native
+      title: Allergen check
+      label: Allergens
+  jira:projectPage:
+    - key: allergen-overview
+      resource: ui/overview
+      resolver:
+        function: uiResolver
+      render: native
+      title: Allergen overview
+  action:
+    - key: find-affected-dishes
+      name: Find affected dishes
+      function: affectedDishes
+      actionVerb: GET
+      description: >
+        Finds every dish that uses an ingredient or sauce, directly or through
+        other items, with the chain for each dish.
+      inputs:
+        ingredientName:
+          title: Ingredient name
+          type: string
+          required: true
+          description: Name of the ingredient or sauce, for example Satay sauce
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: get-dish-allergens
+      name: Get dish allergens
+      function: dishAllergens
+      actionVerb: GET
+      description: >
+        Lists the recorded allergens of a dish, including those from everything
+        it contains, and any missing information.
+      inputs:
+        dishName:
+          title: Dish name
+          type: string
+          required: true
+          description: Name of the dish, for example Paneer satay
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: find-dishes-with-allergen
+      name: Find dishes with an allergen
+      function: dishesWithAllergen
+      actionVerb: GET
+      description: >
+        Lists the dishes where an allergen is recorded, and the dishes whose
+        records are incomplete so the allergen cannot be ruled out.
+      inputs:
+        allergen:
+          title: Allergen
+          type: string
+          required: true
+          description: One of the 14 allergen groups, for example milk or peanuts
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: check-menu-records
+      name: Check menu records
+      function: checkMenuRecords
+      actionVerb: GET
+      description: >
+        Checks the whole menu for missing, mistyped, duplicate or looping
+        allergen records.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: list-pending-label-tasks
+      name: List pending label updates
+      function: listPendingLabelTasks
+      actionVerb: GET
+      description: >
+        Lists the label update tasks that are not done yet, meaning dish labels
+        that still need to be updated.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: who-to-notify
+      name: Find who to tell
+      function: whoToNotify
+      actionVerb: GET
+      description: >
+        Finds the owner of each affected dish and the owner's teams from
+        Atlassian Teamwork Graph, so the right people hear about a change.
+        Give an ingredient name for a change, or a dish name for one dish.
+      inputs:
+        ingredientName:
+          title: Ingredient name
+          type: string
+          required: false
+          description: Ingredient or sauce that changed, for example Satay sauce
+        dishName:
+          title: Dish name
+          type: string
+          required: false
+          description: One dish, for example Paneer satay
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: record-ingredient-change
+      name: Record ingredient change
+      function: recordIngredientChange
+      actionVerb: UPDATE
+      description: >
+        Records that an ingredient or sauce now contains, or no longer contains,
+        an allergen, and creates one label update task for each affected dish.
+      inputs:
+        ingredientName:
+          title: Ingredient name
+          type: string
+          required: true
+          description: Name of the ingredient or sauce that changed, for example Satay sauce
+        allergen:
+          title: Allergen
+          type: string
+          required: true
+          description: One of the 14 allergen groups, for example peanuts
+        change:
+          title: Change
+          type: string
+          required: true
+          description: add if the item now contains the allergen, remove if it no longer does
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: confirm-no-allergens
+      name: Confirm no allergens
+      function: confirmNoAllergens
+      actionVerb: UPDATE
+      description: >
+        Records that a person confirmed an ingredient or sauce itself contains
+        none of the 14 allergens. Fixes UNKNOWN results caused by missing
+        allergen information.
+      inputs:
+        ingredientName:
+          title: Ingredient name
+          type: string
+          required: true
+          description: Name of the ingredient or sauce, for example Chilli paste
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: complete-label-task
+      name: Mark label updated
+      function: completeLabelTask
+      actionVerb: UPDATE
+      description: >
+        Moves the open label update tasks for a dish to Done, after a person
+        says the dish label has been updated.
+      inputs:
+        dishName:
+          title: Dish name
+          type: string
+          required: false
+          description: Name of the dish whose label was updated, for example Paneer satay
+        taskKey:
+          title: Task key
+          type: string
+          required: false
+          description: Key of one label update task, for example ALG-25
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: add-menu-item
+      name: Add menu item
+      function: addMenuItem
+      actionVerb: CREATE
+      description: >
+        Adds one ingredient, sauce or dish to the menu, with its allergens and
+        the items it is made with.
+      inputs:
+        name:
+          title: Name
+          type: string
+          required: true
+          description: Name of the new item, for example Veg biryani
+        kind:
+          title: Kind
+          type: string
+          required: true
+          description: ingredient, sauce or dish
+        allergens:
+          title: Allergens
+          type: string
+          required: false
+          description: Comma-separated allergen groups the item itself has, for example milk, sesame
+        noAllergens:
+          title: Adds no allergens
+          type: boolean
+          required: false
+          description: true only if the user confirmed the item itself adds no allergens
+        contains:
+          title: Made with
+          type: string
+          required: false
+          description: Comma-separated names of recorded items it is made with, for example Rice, Curd
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: load-sample-data
+      name: Load sample menu
+      function: loadSampleData
+      actionVerb: CREATE
+      description: >
+        Creates a made-up vegetarian sample menu as Jira work items. Use only
+        when the user asks to load sample data.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key to create the sample menu in, for example ALG
+  function:
+    - key: affectedDishes
+      handler: index.affectedDishes
+    - key: dishAllergens
+      handler: index.dishAllergens
+    - key: dishesWithAllergen
+      handler: index.dishesWithAllergen
+    - key: checkMenuRecords
+      handler: index.checkMenuRecords
+    - key: listPendingLabelTasks
+      handler: index.listPendingLabelTasks
+    - key: whoToNotify
+      handler: index.whoToNotify
+    - key: recordIngredientChange
+      handler: index.recordIngredientChange
+    - key: confirmNoAllergens
+      handler: index.confirmNoAllergens
+    - key: completeLabelTask
+      handler: index.completeLabelTask
+    - key: addMenuItem
+      handler: index.addMenuItem
+    - key: loadSampleData
+      handler: index.loadSampleData
+    - key: uiResolver
+      handler: resolvers.handler
+resources:
+  - key: ui
+    path: src/frontend/
+    entry:
+      issue: issue.jsx
+      overview: overview.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    # Teamwork Graph (Preview): read people and their teams
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+app:
+  rovo:
+    tag: allergen
+    description: Traces ingredient changes to dishes and tracks allergen label updates
+    keywords:
+      - allergens
+      - menu
+      - food-labels
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/35ee2c59-6286-4801-a3de-727ae9a5da71
