@@ -23,7 +23,7 @@ import {
 } from './allergens.js';
 import { addComment, createItems, fetchItems, moveToDone, updateLabels } from './jira.js';
 import { lookupOwners } from './owners.js';
-import { SAMPLE_ITEMS } from './sample-data.js';
+import { loadSampleMenu } from './sample.js';
 
 /**
  * The agent fills in inputs, so they are checked before use. If no project key
@@ -136,24 +136,7 @@ export function listPendingLabelTasks(payload) {
 // ----- Actions that change Jira --------------------------------------------
 
 export function loadSampleData(payload) {
-  return safely(async () => {
-    const projectKey = readProjectKey(payload);
-
-    // Skip anything already there, so running this twice creates no duplicates.
-    const existing = new Set((await fetchItems(projectKey)).map((i) => slugify(i.summary)));
-    const missing = SAMPLE_ITEMS.filter((item) => !existing.has(slugify(item.summary)));
-
-    if (missing.length === 0) {
-      return { message: `The sample menu is already in ${projectKey}. Nothing was created.` };
-    }
-    const { created, errors } = await createItems(projectKey, missing);
-    return {
-      message: `Created ${created.length} of ${missing.length} sample work items in ${projectKey}.`,
-      alreadyThere: SAMPLE_ITEMS.length - missing.length,
-      failed: errors.length,
-      note: 'All sample data is made up. Wait a few seconds before searching, while Jira indexes the new work items.',
-    };
-  });
+  return safely(async () => loadSampleMenu(readProjectKey(payload)));
 }
 
 /**

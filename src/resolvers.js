@@ -8,6 +8,7 @@ import { NeedsAuthenticationError } from '@forge/api';
 import { buildCatalog, buildItemView, buildOverview, parseLabelTasks } from './allergens.js';
 import { fetchItems } from './jira.js';
 import { lookupOwners } from './owners.js';
+import { loadSampleMenu } from './sample.js';
 
 // @forge/resolver is an older (CommonJS) package. Depending on how the code is
 // bundled, the class arrives either directly or under `.default`.
@@ -54,6 +55,15 @@ resolver.define('getDishOwners', ({ context }) =>
     const item = [...catalog.values()].find((i) => i.keys.includes(issueKey));
     if (!item?.kinds.has('dish')) return { dishes: [] };
     return lookupOwners([{ dish: item.name, workItem: issueKey }]);
+  })
+);
+
+// Lets people try the app from the overview page, even on sites without Rovo.
+resolver.define('loadSampleMenu', ({ context }) =>
+  safely(async () => {
+    const projectKey = context.extension?.project?.key;
+    if (!projectKey) throw new Error('Could not tell which Jira project this is.');
+    return loadSampleMenu(projectKey);
   })
 );
 

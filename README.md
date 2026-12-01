@@ -55,7 +55,7 @@ Label update tasks created by the app have the labels `label-update`, `for-<dish
 
 1. Install the app with the installation link from the submission.
 2. Open a Jira space (any key), then open **Ask Rovo** and choose **Allergen Change Checker**.
-3. Send `Load the sample menu`, confirm, and wait a few seconds.
+3. Send `Load the sample menu`, confirm, and wait a few seconds. Without Rovo, open the space's **Allergen overview** tab and click **Load sample menu** instead.
 4. Try the questions in the table above, in that order.
 
 The sample menu includes **Chilli paste** with no allergen information on purpose, to show the UNKNOWN result for **Spicy paneer rice**.
