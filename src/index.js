@@ -5,18 +5,23 @@
 import { NeedsAuthenticationError } from '@forge/api';
 import {
   applyChange,
+  applyRecipeChange,
   buildCatalog,
   checkMenu,
   describeDish,
+  describeLabelText,
   findAffectedDishes,
   findDishesWithAllergen,
   ownerLine,
   hasChangeToday,
+  hasRecipeChangeToday,
   parseLabelTasks,
   pendingLabelTasks,
   planIngredientChange,
   planLabelTasks,
   planMenuItem,
+  planRecipeChange,
+  planRecipeTasks,
   planNoAllergens,
   selectTasksToComplete,
   slugify,
@@ -140,6 +145,31 @@ export function loadSampleData(payload) {
 }
 
 /**
+ * Adds each dish's owner and teams to its label task description. This is extra
+ * help only: if Teamwork Graph or the owner lookup fails, the tasks are still created.
+ * @returns the teams to tell (possibly empty)
+ */
+async function attachOwners(toCreate, warnings) {
+  if (!toCreate.length) return [];
+  try {
+    const owners = await lookupOwners(toCreate.map(({ dish, workItem }) => ({ dish, workItem })));
+    const byDish = new Map(owners.dishes.map((row) => [row.dish, row]));
+    for (const task of toCreate) {
+      // Keep the two closing lines of the description last.
+      task.description.splice(task.description.length - 2, 0, ownerLine(byDish.get(task.dish)));
+    }
+    if (owners.teamLookupFailures.length) {
+      warnings.push('Some team information from Teamwork Graph could not be loaded.');
+    }
+    return owners.teamsToNotify;
+  } catch (error) {
+    console.error(error);
+    warnings.push('Dish owners and teams could not be loaded, so the tasks do not name them.');
+    return [];
+  }
+}
+
+/**
  * Records that an ingredient or sauce gained or lost an allergen, then creates
  * one label update task for every dish that uses it.
  */
@@ -195,25 +225,7 @@ export function recordIngredientChange(payload) {
     const catalogAfter = applyChange(catalog, plan);
     const { toCreate, alreadyExist } = planLabelTasks(catalogAfter, plan, tasks);
 
-    // Add each dish's owner and teams to its task. This is extra help only:
-    // if Teamwork Graph or the owner lookup fails, the tasks are still created.
-    let teamsToNotify = [];
-    if (toCreate.length) {
-      try {
-        const owners = await lookupOwners(toCreate.map(({ dish, workItem }) => ({ dish, workItem })));
-        const byDish = new Map(owners.dishes.map((row) => [row.dish, row]));
-        for (const task of toCreate) {
-          task.description.splice(task.description.length - 2, 0, ownerLine(byDish.get(task.dish)));
-        }
-        teamsToNotify = owners.teamsToNotify;
-        if (owners.teamLookupFailures.length) {
-          warnings.push('Some team information from Teamwork Graph could not be loaded.');
-        }
-      } catch (error) {
-        console.error(error);
-        warnings.push('Dish owners and teams could not be loaded, so the tasks do not name them.');
-      }
-    }
+    const teamsToNotify = await attachOwners(toCreate, warnings);
     const { created, errors } = toCreate.length
       ? await createItems(projectKey, toCreate)
       : { created: [], errors: [] };
@@ -311,7 +323,7 @@ export function confirmNoAllergens(payload) {
     const warnings = [];
     try {
       await addComment(workItem, [
-        'Confirmed by a person, through Allergen Change Checker, that this item itself adds none of the 14 allergens.',
+        'Confirmed by a person, through Allergen Change Checker, that this item itself adds none of the 10 allergen groups.',
       ]);
     } catch (error) {
       warnings.push('The change was recorded, but the history comment could not be added.');
@@ -323,6 +335,83 @@ export function confirmNoAllergens(payload) {
       dishesStillIncomplete: plan.dishesStillIncomplete,
       warnings,
       note: 'This records what a person confirmed. The app did not check the food itself.',
+    };
+  });
+}
+
+/** Answers "What wording goes on the label for this dish?" */
+export function dishLabelText(payload) {
+  return safely(async () => {
+    const { catalog } = await loadProject(payload);
+    return describeLabelText(catalog, payload.dishName);
+  });
+}
+
+/**
+ * Records that an ingredient, sauce or dish gained or lost a part (a recipe change),
+ * then creates one label update task for every dish that uses it.
+ */
+export function recordRecipeChange(payload) {
+  return safely(async () => {
+    const { projectKey, catalog, tasks } = await loadProject(payload);
+    const plan = planRecipeChange(catalog, payload.itemName, payload.partName, payload.change);
+    if (!plan.ok) return { changed: false, message: plan.message, knownItems: plan.knownItems };
+
+    const { item } = plan;
+    const workItem = item.keys[0];
+    const partName = plan.part?.name ?? payload.partName;
+    const warnings = [];
+
+    if (plan.noChange) {
+      // If the same change was recorded earlier today but stopped halfway,
+      // create any label tasks that are still missing. Otherwise do nothing.
+      if (!hasRecipeChangeToday(tasks, plan)) {
+        return {
+          changed: false,
+          message:
+            plan.change === 'add'
+              ? `${partName} is already part of ${item.name} (${workItem}). Nothing was changed.`
+              : `${partName} is not part of ${item.name} (${workItem}). Nothing was changed.`,
+        };
+      }
+      warnings.push('The recipe was already updated earlier today. Only missing label tasks were created.');
+    } else {
+      await updateLabels(workItem, plan.addLabels, plan.removeLabels);
+      try {
+        const verb = plan.change === 'add' ? 'added to' : 'removed from';
+        await addComment(workItem, [
+          `Recipe change recorded by Allergen Change Checker: ${partName} ${verb} ${item.name}.`,
+          'Label update tasks were created for the affected dishes.',
+        ]);
+      } catch (error) {
+        warnings.push('The change was recorded, but the history comment could not be added.');
+      }
+    }
+
+    // Use the changed data in memory: Jira search can take a few seconds to update.
+    const catalogAfter = applyRecipeChange(catalog, plan);
+    const { toCreate, alreadyExist } = planRecipeTasks(catalog, catalogAfter, plan, tasks);
+    const teamsToNotify = await attachOwners(toCreate, warnings);
+    const { created, errors } = toCreate.length
+      ? await createItems(projectKey, toCreate)
+      : { created: [], errors: [] };
+
+    if (errors.length) {
+      warnings.push(
+        `${errors.length} label task(s) could not be created. Run the same change again today to create only the missing ones.`
+      );
+    }
+
+    return {
+      changed: !plan.noChange,
+      record: `${item.name} (${workItem})`,
+      change: `${plan.change} ${partName}`,
+      labelTasksCreated: created.map((task) => ({ dish: task.dish, workItem: task.key })),
+      labelTasksAlreadyExisting: alreadyExist,
+      teamsToNotify,
+      affectedDishCount: created.length + alreadyExist.length + errors.length,
+      warnings,
+      note: 'A person must check each dish and update its label. The app does not confirm that food is safe.',
     };
   });
 }

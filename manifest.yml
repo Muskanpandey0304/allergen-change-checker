@@ -27,6 +27,18 @@ modules:
         6. End answers about dishes or allergens by saying a person must confirm
         the result. Do not add this to answers about loading data or tasks.
 
+        How to handle a recipe change (a part added to, or removed from, an
+        ingredient, sauce or dish, for example "Satay sauce now also contains
+        Peanut paste"): call record-recipe-change with the item, the part and
+        change "add" or "remove". The part must already be recorded. If it is
+        not, say it must be added first. Report the label tasks created and
+        which allergens changed.
+
+        When asked for the label wording of a dish, call get-label-text and give
+        exactly the labelText it returns. If it says the text is unavailable,
+        give the reasons and never write wording yourself. Always add that a
+        person must check cross-contact ("may contain") before printing.
+
         How to handle an ingredient change (for example "The satay sauce supplier
         now includes peanut"):
 
@@ -48,10 +60,11 @@ modules:
         are many teams, name the five that cover the most dishes and say how
         many more there are.
 
-        Allergens must be one of the 14 groups: celery, crustaceans, eggs, fish,
-        gluten, lupin, milk, molluscs, mustard, peanuts, sesame, soya,
-        sulphites, tree-nuts. If the user says "nuts", "shellfish" or
-        "seafood", ask which group they mean.
+        This app is only for vegetarian food. Allergens must be one of the 10
+        groups: celery, gluten, lupin, milk, mustard, peanuts, sesame, soya,
+        sulphites, tree-nuts. If the user says "nuts", ask which group they
+        mean. If the user names anything else, say it is not one of the groups
+        and list the 10.
 
         To add an ingredient, sauce or dish, call add-menu-item. Pass lists as
         comma-separated names. Ask whether an ingredient has allergens if the
@@ -59,7 +72,7 @@ modules:
         adds none. Add parts before the dishes that use them.
 
         When a person confirms that an ingredient or sauce itself contains none
-        of the 14 allergens, call confirm-no-allergens. Only do this when the
+        of the 10 allergen groups, call confirm-no-allergens. Only do this when the
         user clearly confirms it; never assume it.
 
         When a person says a dish label has been updated, call
@@ -74,7 +87,9 @@ modules:
         - Who should be told about the Satay sauce change?
         - Which dishes have milk recorded?
         - Are any allergen records missing?
-        - Chilli paste contains none of the 14 allergens
+        - Chilli paste contains none of the 10 allergen groups
+        - Satay sauce now also contains Peanut paste
+        - What is the label wording for Paneer satay?
         - Add a dish called Veg biryani made with Rice, Curd
         - Load the sample menu
       actions:
@@ -85,6 +100,8 @@ modules:
         - list-pending-label-tasks
         - who-to-notify
         - record-ingredient-change
+        - record-recipe-change
+        - get-label-text
         - complete-label-task
         - confirm-no-allergens
         - add-menu-item
@@ -99,6 +116,7 @@ modules:
         - check-menu-records
         - list-pending-label-tasks
         - who-to-notify
+        - get-label-text
   jira:issueContext:
     - key: allergen-issue-context
       resource: ui/issue
@@ -163,7 +181,7 @@ modules:
           title: Allergen
           type: string
           required: true
-          description: One of the 14 allergen groups, for example milk or peanuts
+          description: One of the 10 allergen groups, for example milk or peanuts
         projectKey:
           title: Project key
           type: string
@@ -236,7 +254,7 @@ modules:
           title: Allergen
           type: string
           required: true
-          description: One of the 14 allergen groups, for example peanuts
+          description: One of the 10 allergen groups, for example peanuts
         change:
           title: Change
           type: string
@@ -253,7 +271,7 @@ modules:
       actionVerb: UPDATE
       description: >
         Records that a person confirmed an ingredient or sauce itself contains
-        none of the 14 allergens. Fixes UNKNOWN results caused by missing
+        none of the 10 allergen groups. Fixes UNKNOWN results caused by missing
         allergen information.
       inputs:
         ingredientName:
@@ -261,6 +279,54 @@ modules:
           type: string
           required: true
           description: Name of the ingredient or sauce, for example Chilli paste
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: get-label-text
+      name: Get label wording
+      function: dishLabelText
+      actionVerb: GET
+      description: >
+        Gives the allergen wording for a dish's label, for example "Contains:
+        gluten, milk, soya". Refuses, with reasons, when the dish's records are
+        incomplete.
+      inputs:
+        dishName:
+          title: Dish name
+          type: string
+          required: true
+          description: Name of the dish, for example Paneer satay
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key that holds the menu, for example ALG
+    - key: record-recipe-change
+      name: Record recipe change
+      function: recordRecipeChange
+      actionVerb: UPDATE
+      description: >
+        Records that an ingredient, sauce or dish now contains, or no longer
+        contains, another recorded item, and creates one label update task for
+        each affected dish.
+      inputs:
+        itemName:
+          title: Item name
+          type: string
+          required: true
+          description: The ingredient, sauce or dish whose recipe changed, for example Satay sauce
+        partName:
+          title: Part name
+          type: string
+          required: true
+          description: The recorded item that was added or removed, for example Peanut paste
+        change:
+          title: Change
+          type: string
+          required: true
+          description: add if the part was added to the item, remove if it was taken out
         projectKey:
           title: Project key
           type: string
@@ -353,6 +419,10 @@ modules:
       handler: index.listPendingLabelTasks
     - key: whoToNotify
       handler: index.whoToNotify
+    - key: dishLabelText
+      handler: index.dishLabelText
+    - key: recordRecipeChange
+      handler: index.recordRecipeChange
     - key: recordIngredientChange
       handler: index.recordIngredientChange
     - key: confirmNoAllergens

@@ -17,16 +17,18 @@ Built on Atlassian Forge for Codegeist 2026 (Apps for Specialized Industries).
 | Which dishes have milk recorded? | Lists dishes with milk, plus dishes whose records are incomplete |
 | Are any allergen records missing? | Checks the whole menu for gaps, typing mistakes, duplicates and loops |
 | The Satay sauce supplier now includes peanut | Records the change and creates label update tasks |
+| Satay sauce now also contains Peanut paste | Records the recipe change (a part added or removed) and creates label update tasks showing which allergens changed |
+| What is the label wording for Paneer satay? | Gives wording such as `Contains: gluten, milk, soya`, and refuses while the dish's records are incomplete |
 | Which dish labels are still not updated? | Lists open label update tasks |
 | Who should be told about the Satay sauce change? | Lists each dish's responsible team and its members (Teamwork Graph) |
-| Chilli paste contains none of the 14 allergens | Records the confirmation, turning UNKNOWN dishes into complete ones |
+| Chilli paste contains none of the 10 allergen groups | Records the confirmation, turning UNKNOWN dishes into complete ones |
 | I've updated the Paneer satay label | Moves that dish's task to Done |
 | Add a dish called Veg biryani made with Rice, Curd | Creates the dish with the right labels |
 | Load the sample menu | Creates a made-up vegetarian menu to try it with |
 
 ## Screens in Jira
 
-- **Allergen check side panel** on every work item: recorded allergens with their source, which dishes use an ingredient, who to tell about changes, open label tasks, and a warning when records are incomplete.
+- **Allergen check side panel** on every work item: recorded allergens with their source, the label wording for a dish, which dishes use an ingredient, who to tell about changes, open label tasks, and a warning when records are incomplete.
 - **Allergen overview** project page: every dish with its recorded allergens, records to fix and label updates pending.
 
 ## Safety rules
@@ -47,7 +49,7 @@ Each ingredient, sauce or dish is a Jira work item. Its summary is its name, and
 | `allergen-none` | A person confirmed the item itself adds no allergen |
 | `contains-<name>` | The item is made with another item, for example `contains-satay-sauce` |
 
-Allergen groups are the 14 used in EU food labelling: celery, crustaceans, eggs, fish, gluten, lupin, milk, molluscs, mustard, peanuts, sesame, soya, sulphites, tree-nuts.
+This app is for vegetarian kitchens. It uses the 10 allergen groups that can occur in vegetarian food, taken from the EU food labelling list: celery, gluten, lupin, milk, mustard, peanuts, sesame, soya, sulphites, tree-nuts.
 
 Label update tasks created by the app have the labels `label-update`, `for-<dish>` and `change-<item>-<add|remove>-<allergen>-<date>`. The change label stops the same change creating duplicate tasks on the same day.
 
@@ -76,7 +78,7 @@ The result is added to each label update task, listed in the agent's reply, and 
 
 ### MCP tools (optional)
 
-The read-only actions are also exposed as MCP tools (Rovo MCP, Preview): find affected dishes, get dish allergens, find dishes with an allergen, check menu records, list pending label updates and find who to tell. External MCP access is off by default; a site admin must enable it under Atlassian Administration > Apps > Sites > your site > Connected apps.
+The read-only actions are also exposed as MCP tools (Rovo MCP, Preview): find affected dishes, get dish allergens, find dishes with an allergen, check menu records, list pending label updates, find who to tell and get label wording. The MCP connection has not been tested. External MCP access is off by default; a site admin must enable it under Atlassian Administration > Apps > Sites > your site > Connected apps.
 
 ## Develop
 
@@ -101,7 +103,7 @@ forge install       # or: forge install --upgrade
 | `src/resolvers.js` | Backend for the two Jira screens |
 | `src/frontend/` | The side panel and overview page (UI Kit) |
 | `src/sample-data.js` | Made-up vegetarian sample menu |
-| `test/allergens.test.js` | Tests |
+| `test/` | Tests for the allergen logic, recipe changes and label wording |
 
 Permissions: `read:jira-work`, `write:jira-work`, `read:graph:user:atlassian` and `read:graph:team:atlassian`. All requests run as the user, so the app sees and changes only what that user can. No data leaves Atlassian.
 

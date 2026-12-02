@@ -138,6 +138,19 @@ function ItemView({ view }) {
         </>
       )}
 
+      {view.kind === 'dish' && view.labelText && (
+        <>
+          <Heading size="xsmall">Label wording</Heading>
+          {view.labelText.available ? (
+            <Text>
+              <Strong>{view.labelText.labelText}</Strong>
+            </Text>
+          ) : (
+            <Text>Not available until the records are complete.</Text>
+          )}
+        </>
+      )}
+
       {view.kind === 'dish' && (
         <>
           <Heading size="xsmall">Who to tell about changes</Heading>

@@ -65,11 +65,11 @@ test('two records with one name give UNKNOWN and keep all allergens', () => {
 test('a loop finishes and gives UNKNOWN', () => {
   const catalog = catalogOf(
     item('A', 'dish', 'contains-b'),
-    item('B', 'sauce', 'contains-a', 'allergen-fish')
+    item('B', 'sauce', 'contains-a', 'allergen-mustard')
   );
   const result = describeDish(catalog, 'A');
   assert.match(result.status, /UNKNOWN/);
-  assert.equal(result.recordedAllergens[0].allergen, 'fish');
+  assert.equal(result.recordedAllergens[0].allergen, 'mustard');
   assert.equal(findAffectedDishes(catalog, 'B').affectedDishes[0].dish, 'A');
 });
 
@@ -99,7 +99,7 @@ import {
   selectTasksToComplete,
 } from '../src/allergens.js';
 
-test('common allergen words map to the 14 groups', () => {
+test('common allergen words map to the 10 groups', () => {
   assert.equal(normaliseAllergen('Peanut').allergen, 'peanuts');
   assert.equal(normaliseAllergen('dairy').allergen, 'milk');
   assert.equal(normaliseAllergen('Tree nuts').allergen, 'tree-nuts');
@@ -108,7 +108,7 @@ test('common allergen words map to the 14 groups', () => {
 
 test('unclear or unknown allergen words are rejected', () => {
   assert.equal(normaliseAllergen('nuts').allergen, null);
-  assert.match(normaliseAllergen('shellfish').error, /crustaceans or molluscs/);
+  assert.match(normaliseAllergen('nuts').error, /peanuts or tree-nuts/);
   assert.equal(normaliseAllergen('chocolate').allergen, null);
 });
 

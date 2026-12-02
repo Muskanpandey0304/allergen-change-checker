@@ -19,16 +19,14 @@
  * The code never states that a dish is free from an allergen.
  */
 
-// The 14 allergen groups used in EU food labelling.
+// The 10 allergen groups that can occur in vegetarian food, from the EU food labelling list.
 export const ALLERGENS = [
-  'celery', 'crustaceans', 'eggs', 'fish', 'gluten', 'lupin', 'milk',
-  'molluscs', 'mustard', 'peanuts', 'sesame', 'soya', 'sulphites', 'tree-nuts',
+  'celery', 'gluten', 'lupin', 'milk', 'mustard', 'peanuts', 'sesame', 'soya', 'sulphites', 'tree-nuts',
 ];
 
 // Common words people use, mapped to the allergen group they mean.
 const ALIASES = {
   peanut: 'peanuts', groundnut: 'peanuts', groundnuts: 'peanuts',
-  egg: 'eggs',
   dairy: 'milk', lactose: 'milk', cheese: 'milk', butter: 'milk', curd: 'milk', paneer: 'milk',
   wheat: 'gluten', barley: 'gluten', rye: 'gluten', oats: 'gluten',
   soy: 'soya', soybean: 'soya', soybeans: 'soya',
@@ -37,8 +35,6 @@ const ALIASES = {
   pistachio: 'tree-nuts', pistachios: 'tree-nuts', hazelnut: 'tree-nuts', hazelnuts: 'tree-nuts',
   sulphite: 'sulphites', sulfite: 'sulphites', sulfites: 'sulphites',
   'sulphur-dioxide': 'sulphites', 'sulfur-dioxide': 'sulphites',
-  crustacean: 'crustaceans', prawn: 'crustaceans', prawns: 'crustaceans', shrimp: 'crustaceans',
-  mollusc: 'molluscs', mollusk: 'molluscs', mollusks: 'molluscs',
   'sesame-seeds': 'sesame', 'sesame-seed': 'sesame',
   'celery-root': 'celery', celeriac: 'celery',
   'mustard-seeds': 'mustard', 'mustard-seed': 'mustard',
@@ -48,8 +44,6 @@ const ALIASES = {
 const AMBIGUOUS = {
   nut: 'peanuts or tree-nuts',
   nuts: 'peanuts or tree-nuts',
-  shellfish: 'crustaceans or molluscs',
-  seafood: 'fish, crustaceans or molluscs',
 };
 
 const KINDS = ['ingredient', 'sauce', 'dish'];
@@ -67,7 +61,7 @@ export function slugify(name) {
 }
 
 /**
- * Turns what a person typed ("Peanut", "dairy") into one of the 14 groups.
+ * Turns what a person typed ("Peanut", "dairy") into one of the 10 groups.
  * @returns {{allergen: string|null, error?: string}}
  */
 export function normaliseAllergen(text) {
@@ -671,6 +665,7 @@ export function buildItemView(catalog, tasks, issueKey) {
     problems,
     usedIn,
     pendingTasks,
+    labelText: kind === 'dish' ? describeLabelText(catalog, item.name) : null,
   };
 }
 
@@ -863,4 +858,250 @@ export function planNoAllergens(catalog, itemName) {
     dishesNowComplete: nowComplete,
     dishesStillIncomplete: stillIncomplete,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Label text for a dish
+// ---------------------------------------------------------------------------
+
+/** Allergen group names as they would be written on a label. */
+export function allergenDisplayName(allergen) {
+  return allergen === 'tree-nuts' ? 'tree nuts' : allergen;
+}
+
+/**
+ * Builds the allergen wording for a dish's label. It refuses when any record is
+ * incomplete, so an UNKNOWN dish can never get label text that looks complete.
+ */
+export function describeLabelText(catalog, dishName) {
+  const item = catalog.get(slugify(dishName));
+  if (!item) {
+    return {
+      found: false,
+      available: false,
+      message: `No record called "${dishName}". No label text can be given.`,
+      knownDishes: dishes(catalog).map((d) => d.name),
+    };
+  }
+  if (!item.kinds.has('dish')) {
+    return {
+      found: true,
+      available: false,
+      name: item.name,
+      message: `"${item.name}" is not recorded as a dish, so no label text is given.`,
+    };
+  }
+
+  const { allergens, problems } = evaluateItem(catalog, item.slug);
+  if (problems.length) {
+    return {
+      found: true,
+      available: false,
+      name: item.name,
+      status: 'UNKNOWN - information is incomplete',
+      reasons: problems,
+      message: 'No label text is given while the records are incomplete. Fix the reasons below first.',
+    };
+  }
+
+  const names = allergens.map((a) => allergenDisplayName(a.allergen));
+  return {
+    found: true,
+    available: true,
+    name: item.name,
+    workItem: item.keys.join(', '),
+    allergens: names,
+    labelText: names.length
+      ? `Contains: ${names.join(', ')}`
+      : 'No allergens from the 10 groups are recorded',
+    note:
+      'Based on recorded ingredients only. Possible cross-contact ("may contain") is not known to the app ' +
+      'and must be added by a person. A person must check this wording before it is printed.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Recipe changes: an ingredient or sauce gains or loses a part
+// ---------------------------------------------------------------------------
+
+/** Every item that an item contains, directly or through other items. */
+function everythingInside(catalog, startSlug) {
+  const seen = new Set();
+  const queue = [startSlug];
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const child of catalog.get(queue[i])?.contains ?? []) {
+      if (!seen.has(child)) {
+        seen.add(child);
+        queue.push(child);
+      }
+    }
+  }
+  return seen;
+}
+
+/**
+ * Works out what must change when a part is added to, or removed from, an
+ * ingredient, sauce or dish. Nothing is written here.
+ * @param {'add'|'remove'} change
+ */
+export function planRecipeChange(catalog, itemName, partName, change) {
+  const action = String(change ?? '').trim().toLowerCase();
+  if (action !== 'add' && action !== 'remove') {
+    return { ok: false, message: 'The change must be "add" or "remove".' };
+  }
+  const item = catalog.get(slugify(itemName));
+  if (!item) {
+    return {
+      ok: false,
+      message: `No record called "${itemName}". Nothing was changed.`,
+      knownItems: [...catalog.values()].map((i) => i.name).sort(),
+    };
+  }
+  if (item.keys.length > 1) {
+    return {
+      ok: false,
+      message: `"${item.name}" has more than one record (${item.keys.join(', ')}). Fix this first.`,
+    };
+  }
+
+  const partSlug = slugify(partName);
+  if (!partSlug) return { ok: false, message: 'Say which part was added or removed.' };
+  if (partSlug === item.slug) {
+    return { ok: false, message: 'An item cannot be part of itself. Nothing was changed.' };
+  }
+  const part = catalog.get(partSlug);
+
+  // The exact labels in Jira that name this part (their capital letters may differ).
+  const existing = item.rawLabels.filter(
+    (raw) => raw.toLowerCase().startsWith('contains-') && slugify(raw.slice(9)) === partSlug
+  );
+
+  if (action === 'add') {
+    if (!part) {
+      return {
+        ok: false,
+        message:
+          `"${partName}" has no record yet. Add it first, with its allergens, so the result is not UNKNOWN. ` +
+          'Nothing was changed.',
+        knownItems: [...catalog.values()].map((i) => i.name).sort(),
+      };
+    }
+    if (everythingInside(catalog, partSlug).has(item.slug)) {
+      return {
+        ok: false,
+        message: `"${part.name}" already contains "${item.name}", so adding it would create a loop. Nothing was changed.`,
+      };
+    }
+    const noChange = item.contains.has(partSlug);
+    return {
+      ok: true, item, part, partSlug, change: action, noChange,
+      addLabels: noChange ? [] : [`contains-${partSlug}`],
+      removeLabels: [],
+    };
+  }
+
+  return {
+    ok: true, item, part, partSlug, change: action,
+    noChange: !item.contains.has(partSlug),
+    addLabels: [],
+    removeLabels: existing,
+  };
+}
+
+/** Returns a copy of the catalog with a planned recipe change applied, without touching Jira. */
+export function applyRecipeChange(catalog, plan) {
+  const copy = new Map(catalog);
+  const item = plan.item;
+  const updated = {
+    ...item,
+    contains: new Set(item.contains),
+    rawLabels: item.rawLabels.filter((raw) => !plan.removeLabels.includes(raw)),
+  };
+  if (plan.change === 'add') updated.contains.add(plan.partSlug);
+  else updated.contains.delete(plan.partSlug);
+  updated.rawLabels.push(...plan.addLabels);
+  copy.set(item.slug, updated);
+  return copy;
+}
+
+function recipeLabel(itemSlug, change, partSlug, day) {
+  return `recipe-${itemSlug.slice(0, 40)}-${change}-${partSlug.slice(0, 40)}-${day}`;
+}
+
+/** Did this recipe change already create label tasks today? Used to repair a run that stopped halfway. */
+export function hasRecipeChangeToday(tasks, plan, day = today()) {
+  const label = recipeLabel(plan.item.slug, plan.change, plan.partSlug, day);
+  return tasks.some((task) => task.labels.includes(label));
+}
+
+/**
+ * Works out which label update tasks to create after a recipe change: one for every
+ * dish that uses the item (or the item itself, if it is a dish), unless one already exists.
+ * @param catalogBefore the catalog before the change (to show what allergens changed)
+ * @param catalogAfter  the catalog with the change applied
+ */
+export function planRecipeTasks(catalogBefore, catalogAfter, plan, existingTasks, day = today()) {
+  const item = catalogAfter.get(plan.item.slug);
+  const label = recipeLabel(item.slug, plan.change, plan.partSlug, day);
+  const partName = plan.part?.name ?? plan.partSlug;
+
+  const affected = findAffectedDishes(catalogAfter, item.name).affectedDishes ?? [];
+  if (item.kinds.has('dish')) {
+    affected.unshift({ dish: item.name, workItem: item.keys.join(', '), chain: item.name });
+  }
+
+  const toCreate = [];
+  const alreadyExist = [];
+  const verb = plan.change === 'add' ? `${partName} was added to` : `${partName} was removed from`;
+
+  for (const { dish, workItem, chain } of affected) {
+    const dishLabel = forLabel(dish);
+    const duplicate = existingTasks.find(
+      (task) => task.labels.includes(label) && task.labels.includes(dishLabel)
+    );
+    if (duplicate) {
+      alreadyExist.push({ dish, workItem: duplicate.key });
+      continue;
+    }
+
+    const dishSlug = slugify(dish);
+    const before = evaluateItem(catalogBefore, dishSlug);
+    const after = evaluateItem(catalogAfter, dishSlug);
+    const names = (list) => list.map((a) => a.allergen);
+    const beforeSet = new Set(names(before.allergens));
+    const afterSet = new Set(names(after.allergens));
+    const gained = [...afterSet].filter((a) => !beforeSet.has(a));
+    const lost = [...beforeSet].filter((a) => !afterSet.has(a));
+
+    const lines = [
+      `Recipe change: ${verb} ${item.name}.`,
+      `Dish record: ${workItem}`,
+      `How the dish uses it: ${chain}`,
+    ];
+    if (plan.noChange) {
+      lines.push('The recipe was already updated earlier today, so no before and after comparison is available.');
+    } else {
+      lines.push(
+        `Allergens added to this dish by the change: ${gained.join(', ') || 'none'}`,
+        `Allergens no longer recorded for this dish: ${lost.join(', ') || 'none'}`
+      );
+    }
+    lines.push(`Allergens now recorded for this dish: ${[...afterSet].join(', ') || 'none recorded'}`);
+    if (after.problems.length) {
+      lines.push(`WARNING: the records are incomplete, so the full allergen list is UNKNOWN: ${after.problems.join(' ')}`);
+    }
+    lines.push(
+      'Check the recorded data, update the dish label, then move this task to Done.',
+      'This task was created from recorded data only. It does not confirm that the food is safe.'
+    );
+
+    toCreate.push({
+      dish,
+      workItem,
+      summary: `Update allergen label: ${dish}`,
+      labels: [LABEL_TASK, dishLabel, label],
+      description: lines,
+    });
+  }
+  return { toCreate, alreadyExist };
 }

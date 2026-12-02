@@ -1,6 +1,6 @@
 /**
  * Made-up menu used for testing and for the demo.
- * Everything is vegetarian: no meat, fish or eggs.
+ * Everything is vegetarian.
  * "Chilli paste" has no allergen information on purpose, to show the
  * "unknown" result.
  */
